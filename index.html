@@ -45,7 +45,9 @@
   .section-sub{color:var(--muted);font-size:13.5px;margin:0 0 18px;}
 
   /* Task form */
-  .task-form{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:22px;}
+  .task-form{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:22px;align-items:flex-end;}
+  .dt-field{display:flex;flex-direction:column;gap:3px;}
+  .dt-field label{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.3px;}
   .task-form input[type=text]{flex:1;min-width:220px;}
   input,select,textarea{font-family:'Inter';font-size:14px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#FCFBF9;color:var(--ink);}
   input:focus,select:focus,textarea:focus{outline:2px solid var(--gold-soft);outline-offset:1px;border-color:var(--gold);}
@@ -62,6 +64,15 @@
   .stale-badge{display:inline-block;margin-left:8px;font-size:11px;font-weight:700;color:var(--danger);background:var(--danger-bg);padding:2px 8px;border-radius:20px;}
   .co-badge{display:inline-block;margin-left:8px;font-size:11px;font-weight:600;color:#6B4E1F;background:var(--gold-soft);padding:2px 8px;border-radius:20px;}
   .completed-time{font-size:11px;color:var(--success);font-weight:600;white-space:nowrap;}
+  .due-badge{display:inline-block;margin-left:8px;font-size:11px;font-weight:600;color:var(--navy);background:#E7EEFB;padding:2px 8px;border-radius:20px;}
+  .due-badge.due-today{color:var(--warning);background:var(--warning-bg);}
+  .due-badge.overdue{color:var(--danger);background:var(--danger-bg);font-weight:700;}
+  td.drillable{cursor:pointer;text-decoration:underline;text-decoration-style:dotted;}
+  td.drillable:hover{background:#FCFBF9;}
+  .late-detail-panel{margin-top:14px;padding:14px;background:#FCFBF9;border:1px solid var(--border);border-radius:10px;}
+  .late-detail-panel h4{margin:0 0 10px;font-size:13.5px;}
+  .late-detail-row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--border);font-size:13px;}
+  .late-detail-row:first-of-type{border-top:none;}
   .task-edit-grid{display:grid;grid-template-columns:1fr 130px;gap:8px;width:100%;}
   .task-edit-grid input, .task-edit-grid select{width:100%;padding:8px 10px;}
   @media (max-width:700px){.task-edit-grid{grid-template-columns:1fr;}}
@@ -273,7 +284,14 @@
 
     <form class="task-form" id="taskForm">
       <input type="text" id="newTaskTitle" placeholder="Add a task…" required>
-      <input type="date" id="newTaskDate" title="Task date">
+      <div class="dt-field">
+        <label>Log date</label>
+        <input type="date" id="newTaskDate" title="Which day this counts toward">
+      </div>
+      <div class="dt-field">
+        <label>Due date (optional)</label>
+        <input type="date" id="newTaskDueDate" title="Estimated completion date">
+      </div>
       <select id="newTaskCategory">
         <option value="content">Content</option>
         <option value="social">Social</option>
@@ -426,6 +444,24 @@
     <p class="section-sub">Manage team members, KRA targets, and generate the weekly assessment.</p>
 
     <div class="card">
+      <div class="subhead" style="margin-top:0;">Task Completion Overview</div>
+      <p class="note" style="margin-top:0;">Open, overdue, and late-completed tasks per person — across all tasks regardless of when they were logged.</p>
+      <div class="grid cols-3" id="taskOverviewCards"></div>
+      <table style="margin-top:16px;">
+        <thead><tr><th>Employee</th><th>Task</th><th>Due Date</th><th>Status</th><th>%</th></tr></thead>
+        <tbody id="taskOverviewTable"></tbody>
+      </table>
+
+      <div class="subhead">Completed Late — By Month</div>
+      <p class="note" style="margin-top:0;">Counted against the month each task was originally due. Stays on record permanently — this stays a compact monthly count rather than a growing task-by-task list.</p>
+      <table>
+        <thead id="lateMonthlyHead"></thead>
+        <tbody id="lateMonthlyTable"></tbody>
+      </table>
+      <div id="lateMonthlyDetail"></div>
+    </div>
+
+    <div class="card" style="margin-top:18px;">
       <div class="subhead" style="margin-top:0;">Team Members &amp; Targets</div>
       <table>
         <thead><tr><th>Name</th><th>Role</th><th>Weekly Target</th><th>Monthly Target</th><th>Counts Toward Target</th><th>Active</th><th></th></tr></thead>
@@ -605,13 +641,13 @@ async function loadTasks(){
   if (DEMO_MODE){ tasks = demoTasks; return; }
   tasks = await pgSelect('tasks', 'created_at.desc');
 }
-async function addTask(title, category, link, priority, taskDate, coAssigneeId){
+async function addTask(title, category, link, priority, taskDate, coAssigneeId, dueDate){
   const date = taskDate || todayStr();
   if (DEMO_MODE){
-    demoTasks.unshift({ id:'t'+(idCounter++), employee_id:currentUser.id, co_assignee_id: coAssigneeId||null, title, category, link: link||null, admin_comment:null, priority: priority||'medium', task_date:date, status:'pending', completion_pct:0, quality_rating:null, source:'manual', created_at:new Date().toISOString() });
+    demoTasks.unshift({ id:'t'+(idCounter++), employee_id:currentUser.id, co_assignee_id: coAssigneeId||null, title, category, link: link||null, admin_comment:null, priority: priority||'medium', task_date:date, due_date: dueDate||null, status:'pending', completion_pct:0, quality_rating:null, source:'manual', created_at:new Date().toISOString() });
     await refreshAll(); return;
   }
-  await pgInsert('tasks', { employee_id: currentUser.id, co_assignee_id: coAssigneeId||null, title, category, task_date: date, link: link||null, priority: priority||'medium' });
+  await pgInsert('tasks', { employee_id: currentUser.id, co_assignee_id: coAssigneeId||null, title, category, task_date: date, due_date: dueDate||null, link: link||null, priority: priority||'medium' });
   await refreshAll();
 }
 async function updateTask(id, fields){
@@ -868,12 +904,19 @@ function taskEditFormHtml(t){
         </select>
         <select data-edit-coassignee="${t.id}"><option value="">Solo task</option>${coOpts}</select>
         <input type="url" value="${escapeAttr(t.link||'')}" data-edit-link="${t.id}" placeholder="Link (optional)">
+        <div class="dt-field"><label>Due date</label><input type="date" value="${t.due_date||''}" data-edit-due="${t.id}"></div>
       </div>
       <div style="display:flex;gap:8px;margin-top:8px;">
         <button class="btn small" data-save-edit="${t.id}">Save</button>
         <button class="btn ghost small" data-cancel-edit="${t.id}">Cancel</button>
       </div>
     </div>`;
+}
+function isOverdue(t){
+  return t.due_date && t.status !== 'completed' && t.due_date < todayStr();
+}
+function isCompletedLate(t){
+  return t.due_date && t.status === 'completed' && t.completed_at && fmtDate(new Date(t.completed_at)) > t.due_date;
 }
 function taskRowHtml(t, showDate){
   if (t.id === editingTaskId) return taskEditFormHtml(t);
@@ -890,6 +933,8 @@ function taskRowHtml(t, showDate){
         ${ownerEmp ? `<span class="co-badge">👤 ${ownerEmp.name}'s task</span>` : ''}
         ${coEmp ? `<span class="co-badge">🤝 with ${coEmp.name}</span>` : ''}
         ${stale ? `<span class="stale-badge">⚠ Stale · ${workingDaysSince(t.task_date)} working days</span>` : ''}
+        ${t.due_date ? `<span class="due-badge ${isOverdue(t)?'overdue':''} ${t.due_date===todayStr()&&t.status!=='completed'?'due-today':''}">🎯 Due ${t.due_date}${isOverdue(t)?' — Overdue':''}</span>` : ''}
+        ${isCompletedLate(t) ? `<span class="due-badge overdue">Completed late (due ${t.due_date})</span>` : ''}
         ${t.source==='content_calendar' ? `<span class="auto-badge">⚙ Auto-logged from Content Calendar</span>` : ''}
         ${t.link ? `<a href="${escapeAttr(t.link)}" target="_blank" rel="noopener" style="margin-left:8px;font-size:12px;color:var(--navy);">🔗 View</a>` : ''}
         ${t.admin_comment ? `<div style="margin-top:6px;font-size:12.5px;color:var(--muted);background:#FCFBF9;border-left:2px solid var(--gold);padding:6px 10px;border-radius:4px;">Admin note: ${escapeHtml(t.admin_comment)}</div>` : ''}
@@ -946,9 +991,10 @@ function attachTaskRowHandlers(container){
       const priority = row.querySelector('[data-edit-priority]').value;
       const coAssigneeId = row.querySelector('[data-edit-coassignee]').value || null;
       const link = row.querySelector('[data-edit-link]').value.trim() || null;
+      const dueDate = row.querySelector('[data-edit-due]').value || null;
       if (!title || !taskDate) return;
       editingTaskId = null;
-      await updateTask(id, { title, task_date: taskDate, category, priority, co_assignee_id: coAssigneeId, link });
+      await updateTask(id, { title, task_date: taskDate, category, priority, co_assignee_id: coAssigneeId, link, due_date: dueDate });
     });
   });
 }
@@ -1052,12 +1098,14 @@ document.getElementById('taskForm').addEventListener('submit', async (e)=>{
   const priority = document.getElementById('newTaskPriority').value;
   const link = document.getElementById('newTaskLink').value.trim();
   const taskDate = document.getElementById('newTaskDate').value || todayStr();
+  const dueDate = document.getElementById('newTaskDueDate').value || null;
   const coAssigneeId = document.getElementById('newTaskCoAssignee').value;
   if (!title || !currentUser) return;
-  await addTask(title, category, link, priority, taskDate, coAssigneeId);
+  await addTask(title, category, link, priority, taskDate, coAssigneeId, dueDate);
   document.getElementById('newTaskTitle').value = '';
   document.getElementById('newTaskLink').value = '';
   document.getElementById('newTaskDate').value = todayStr();
+  document.getElementById('newTaskDueDate').value = '';
   document.getElementById('newTaskCoAssignee').value = '';
 });
 
@@ -1669,7 +1717,92 @@ function renderKraAdmin(){
   });
 }
 
+function renderTaskOverview(){
+  const cardsWrap = document.getElementById('taskOverviewCards');
+  const active = employees.filter(e=>e.active);
+  cardsWrap.innerHTML = active.map(emp=>{
+    const myTasks = tasksForEmployee(emp.id);
+    const open = myTasks.filter(t=>t.status!=='completed');
+    const overdue = open.filter(isOverdue);
+    const late = myTasks.filter(isCompletedLate);
+    return `<div class="card emp-card">
+      <h3 style="font-size:17px;">${emp.name}</h3>
+      <div class="stat-line" style="border-top:none;margin-top:4px;"><span>Open tasks</span><b>${open.length}</b></div>
+      <div class="stat-line" style="${overdue.length?'color:var(--danger);':''}"><span>Overdue</span><b>${overdue.length}</b></div>
+      <div class="stat-line" style="${late.length?'color:var(--warning);':''}"><span>Completed late (all time)</span><b>${late.length}</b></div>
+    </div>`;
+  }).join('');
+
+  const tableBody = document.getElementById('taskOverviewTable');
+  const outstanding = tasks.filter(t => t.status !== 'completed' && t.due_date)
+    .sort((a,b) => a.due_date < b.due_date ? -1 : 1);
+  tableBody.innerHTML = outstanding.length ? outstanding.map(t=>{
+    const emp = employees.find(e=>e.id===t.employee_id);
+    const coEmp = t.co_assignee_id ? employees.find(e=>e.id===t.co_assignee_id) : null;
+    return `<tr>
+      <td>${emp?emp.name:'—'}${coEmp?` <span style="color:var(--muted);font-size:11px;">+ ${coEmp.name}</span>`:''}</td>
+      <td>${escapeHtml(t.title)}</td>
+      <td>${t.due_date}${isOverdue(t)?' <span style="color:var(--danger);font-weight:700;">Overdue</span>':''}</td>
+      <td><span class="status-badge status-${t.status}">${t.status.replace('_',' ')}</span></td>
+      <td>${t.completion_pct}%</td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="5" class="empty">No open tasks with a due date right now.</td></tr>`;
+
+  // Month-wise late-completion summary — bucketed by the month each task was originally due
+  const active2 = employees.filter(e=>e.active && !e.is_admin);
+  const byMonth = {};
+  tasks.filter(isCompletedLate).forEach(t=>{
+    const monthKey = t.due_date.slice(0,7);
+    if (!byMonth[monthKey]) byMonth[monthKey] = {};
+    const ids = [t.employee_id, t.co_assignee_id].filter(Boolean);
+    ids.forEach(id => { byMonth[monthKey][id] = (byMonth[monthKey][id]||0) + 1; });
+  });
+  const months = Object.keys(byMonth).sort((a,b)=> b < a ? -1 : 1); // descending, most recent first
+
+  const head = document.getElementById('lateMonthlyHead');
+  head.innerHTML = `<tr><th>Month</th>${active2.map(e=>`<th>${e.name}</th>`).join('')}<th>Total</th></tr>`;
+
+  const body = document.getElementById('lateMonthlyTable');
+  body.innerHTML = months.length ? months.map(mk=>{
+    const label = new Date(mk+'-01').toLocaleDateString('en-IN', { month:'long', year:'numeric' });
+    const rowTotal = active2.reduce((s,e)=> s + (byMonth[mk][e.id]||0), 0);
+    return `<tr>
+      <td>${label}</td>
+      ${active2.map(e=>{
+        const c = byMonth[mk][e.id]||0;
+        return c
+          ? `<td class="drillable" style="color:var(--danger);font-weight:600;" data-drill-month="${mk}" data-drill-emp="${e.id}">${c}</td>`
+          : `<td>—</td>`;
+      }).join('')}
+      <td><b>${rowTotal}</b></td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="${active2.length+2}" class="empty">No late completions on record yet.</td></tr>`;
+
+  const detailWrap = document.getElementById('lateMonthlyDetail');
+  detailWrap.innerHTML = '';
+  body.querySelectorAll('[data-drill-month]').forEach(td=>{
+    td.addEventListener('click', ()=>{
+      const mk = td.dataset.drillMonth, empId = td.dataset.drillEmp;
+      const emp = employees.find(e=>e.id===empId);
+      const label = new Date(mk+'-01').toLocaleDateString('en-IN', { month:'long', year:'numeric' });
+      const items = tasks.filter(t => isCompletedLate(t) && t.due_date.slice(0,7)===mk && (t.employee_id===empId || t.co_assignee_id===empId));
+      detailWrap.innerHTML = `
+        <div class="late-detail-panel">
+          <h4>${emp?emp.name:'—'} — late in ${label}</h4>
+          ${items.map(t=>`
+            <div class="late-detail-row">
+              <span>${escapeHtml(t.title)}</span>
+              <span style="color:var(--muted);">Due ${t.due_date} · Completed ${fmtCompletedTime(t.completed_at)}</span>
+            </div>`).join('')}
+          <button class="btn ghost small" id="closeLateDetail" style="margin-top:10px;">Close</button>
+        </div>`;
+      document.getElementById('closeLateDetail').addEventListener('click', ()=>{ detailWrap.innerHTML = ''; });
+      detailWrap.scrollIntoView({behavior:'smooth', block:'nearest'});
+    });
+  });
+}
 function renderAdmin(){
+  renderTaskOverview();
   renderKraAdmin();
   renderOverrides();
   const tbody = document.getElementById('employeeTable');
