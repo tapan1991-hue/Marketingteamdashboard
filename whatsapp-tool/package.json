@@ -1,0 +1,16 @@
+{
+  "name": "shray-whatsapp-tool",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local WhatsApp Business helper: export group contacts and send paced, personalised messages to opted-in contacts.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "express": "^5.1.0",
+    "qrcode": "^1.5.4",
+    "whatsapp-web.js": "^1.34.8"
+  }
+}
